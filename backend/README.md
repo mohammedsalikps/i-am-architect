@@ -9,8 +9,9 @@ that needs a secret. It:
   PostgreSQL - or in memory - where each user reaches only their own;
 - relays AI command-interpretation requests (`/api/ai/interpret`) from a
   signed-in user to whichever `AIProvider` `AI_PROVIDER` selects -
-  `OpenAIProvider` or `GeminiProvider` - keeping its API key
-  (`OPENAI_API_KEY`/`GEMINI_API_KEY`) server-side. It does **not** execute
+  `OpenAIProvider`, `GeminiProvider` or `AnthropicProvider` - keeping its
+  API key (`OPENAI_API_KEY`/`GEMINI_API_KEY`/`ANTHROPIC_API_KEY`)
+  server-side. It does **not** execute
   anything - see "Architecture".
 
 This is a separate, independently-installed service (its own
@@ -35,8 +36,9 @@ createServer()  ── checks the token with the AuthService on EVERY request �
    │                                               Security                  │
    │                        InMemoryProjectStore → memory, filtered by owner │
    └─ /api/ai/interpret → parseAIProjectContext() → AI_PROVIDER selects:
-                             OpenAIProvider (OPENAI_API_KEY), or
-                             GeminiProvider (GEMINI_API_KEY)
+                             OpenAIProvider (OPENAI_API_KEY),
+                             GeminiProvider (GEMINI_API_KEY), or
+                             AnthropicProvider (ANTHROPIC_API_KEY)
                           relays { commands, notes } - no execution
 ```
 
@@ -49,9 +51,11 @@ path.**
 
 Everything is injected: `createServer()` takes the AI provider, the
 `AuthService` and the `ProjectStore`, and every outbound transport (to
-OpenAI or Gemini, to Supabase) is an injected `fetch`. `server.ts` wires
-the real ones - constructing whichever of `OpenAIProvider`/
-`GeminiProvider` `config.ai.provider` names - the tests wire test
+OpenAI, Gemini or Anthropic, to Supabase) is an injected `fetch`.
+`server.ts` wires the real ones - constructing whichever of
+`OpenAIProvider`/`GeminiProvider`/`AnthropicProvider`
+`config.ai.provider` names (`AnthropicProvider`, and with it the Anthropic
+SDK, is loaded only when `AI_PROVIDER=anthropic`) - the tests wire test
 doubles, so no test can reach a real service.
 
 ## Security posture
@@ -106,7 +110,7 @@ doubles, so no test can reach a real service.
 cd backend
 npm install
 cp .env.example .env
-# edit .env: choose AI_PROVIDER (gemini or openai) and set its key, and
+# edit .env: choose AI_PROVIDER (gemini, openai or anthropic) and set its key, and
 # choose account storage (below)
 npm start        # or: npm run dev (restarts on file changes)
 ```
@@ -159,8 +163,8 @@ npm run mock     # no .env, no API key, no Supabase needed
 `mockBackend.ts` starts the **same** `createServer()` - same routing, CORS,
 validation, authentication checks and status codes - with the
 deterministic keyword-matching `MockAIProvider` in place of
-`OpenAIProvider`/`GeminiProvider`, and accounts and projects in memory. No
-OpenAI, Gemini, or Supabase request is ever made. There are no built-in accounts: use **Sign in →
+`OpenAIProvider`/`GeminiProvider`/`AnthropicProvider`, and accounts and projects in memory. No
+OpenAI, Gemini, Anthropic, or Supabase request is ever made. There are no built-in accounts: use **Sign in →
 Create an account** in the app. The app defaults to
 `http://localhost:8787` (see the root `.env.example`'s
 `VITE_AI_BACKEND_URL`), so `npm run mock` plus `npm run dev` at the root
@@ -220,7 +224,7 @@ replaced by server-derived geometry.
 | `400` | Malformed/incomplete request body | `{ "error": "..." }` |
 | `401` | Not signed in | `{ "error": "Sign in to use the AI assistant.", "code": "unauthorized" }` |
 | `413` | Request body over 1 MB | `{ "error": "Request body too large." }` |
-| `502` | The provider call failed | `{ "error": "..." }` - the provider's own key-free messages (`OpenAIProvider`/`GeminiProvider`) |
+| `502` | The provider call failed | `{ "error": "..." }` - the provider's own key-free messages (`OpenAIProvider`/`GeminiProvider`/`AnthropicProvider`) |
 
 ### `GET /health` and `OPTIONS *`
 
@@ -251,7 +255,7 @@ deterministic except for the known issue below:
   token-free logs; the Supabase adapters against a mocked transport and an
   in-process fake Supabase (Auth + PostgREST with the migration's Row
   Level Security rule); the server configuration, including AI_PROVIDER
-  selecting between OpenAI and Gemini; and the hosting configuration
+  selecting between OpenAI, Gemini and Anthropic; and the hosting configuration
   (`render.yaml`/`fly.toml`/`Dockerfile`).
 - `persistence.verify.ts` - the complete house saved and reopened through
   the real server, compared, then edited by hand and by AI with undo and

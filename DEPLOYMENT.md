@@ -11,13 +11,14 @@ Browser ──HTTPS──▶ Frontend (Vercel, static files)
    │
    └──HTTPS, Bearer <user token>──▶ Backend (Render or Fly.io, Node container) ──▶ Supabase (Auth + PostgreSQL, RLS)
                                           └──▶ AI_PROVIDER selects one:
-                                                 Gemini (GEMINI_API_KEY, server-side only) - staging default
+                                                 Anthropic / Claude (ANTHROPIC_API_KEY, server-side only) - staging (render.yaml)
+                                                 Gemini (GEMINI_API_KEY, server-side only) - staging rollback
                                                  OpenAI (OPENAI_API_KEY, server-side only)
 ```
 
 The browser holds only the signed-in user's own session tokens and the
-backend's URL. The Supabase keys and the AI provider's key (Gemini or
-OpenAI) live on the backend host only.
+backend's URL. The Supabase keys and the AI provider's key (Anthropic,
+Gemini or OpenAI) live on the backend host only.
 
 ## Environments
 
@@ -25,7 +26,7 @@ OpenAI) live on the backend host only.
 |---|---|---|---|---|
 | Backend | `npm run mock` | `npm start` in `backend/` | Render web service `iarchitect-backend-staging` (or a Fly.io app) | a separate service |
 | Accounts & projects | in memory | a **staging** Supabase project | the **staging** Supabase project | a separate **production** Supabase project |
-| AI | MockAIProvider (no key) | Gemini or OpenAI (`AI_PROVIDER`) | Gemini (default) | Gemini or OpenAI |
+| AI | MockAIProvider (no key) | Gemini, OpenAI or Anthropic (`AI_PROVIDER`) | Anthropic (set in `render.yaml`; Gemini kept as rollback) | Gemini, OpenAI or Anthropic |
 | Frontend | `npm run dev` | `npm run dev` | a Vercel project, e.g. `iarchitect-staging` | a separate Vercel project (or domain) |
 
 Keep staging and production fully separate: separate Supabase projects,
@@ -139,7 +140,7 @@ secret key anywhere - the backend refuses to start with one.
 
 ```bash
 cd backend
-cp .env.example .env          # AI_PROVIDER, its key (GEMINI_API_KEY or OPENAI_API_KEY), SUPABASE_URL, SUPABASE_ANON_KEY
+cp .env.example .env          # AI_PROVIDER, its key (GEMINI_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY), SUPABASE_URL, SUPABASE_ANON_KEY
 npm start
 ```
 
@@ -499,7 +500,7 @@ ids replaced by `:id`), operation (`projects.save`, `auth.signin`,
 `ai.interpret`...), status, duration, whether the caller was signed in
 (`user` / `none` / `invalid` / `unverified`), and a short failure reason.
 Never a token, password, email address, or document. Failures of Supabase
-or the AI provider (Gemini or OpenAI) are logged by error name and message.
+or the AI provider (Gemini, OpenAI or Anthropic) are logged by error name and message.
 
 ### CORS and HTTPS
 
@@ -517,7 +518,7 @@ or the AI provider (Gemini or OpenAI) are logged by error name and message.
 - `npm run mock` in `backend/` + `npm run dev` - no keys, no Supabase:
   in-memory accounts (create one in the app) and the keyword-matching mock
   AI.
-- `npm start` in `backend/` with `backend/.env` - real Gemini or OpenAI
+- `npm start` in `backend/` with `backend/.env` - real Gemini, OpenAI or Anthropic
   (`AI_PROVIDER`), and either the staging Supabase project or
   `LOCAL_AUTH=memory`.
 - `npm run verify` (root) and `npm run verify` (backend) - the
@@ -527,7 +528,7 @@ or the AI provider (Gemini or OpenAI) are logged by error name and message.
 
 `.env`, `.env.local`, `.env.integration`, any `.env.*` other than the
 `*.example` templates (all gitignored), Supabase service-role/secret keys,
-Gemini or OpenAI keys, database passwords, access tokens. Before a commit, scan the
+Gemini, OpenAI or Anthropic keys, database passwords, access tokens. Before a commit, scan the
 staged changes (`git diff --cached`) for key-shaped strings. The
 production bundle is checked by `npm run test:deployed`. `.dockerignore`
 (the Docker build on Render or Fly.io) and `.vercelignore` (Vercel CLI) keep
