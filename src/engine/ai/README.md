@@ -4,16 +4,20 @@ A provider-independent layer that turns a natural-language construction
 instruction into validated, structured construction commands, executed
 through the existing `CommandExecutor` (see `src/engine/commands/`).
 
-`providers/OpenAIProvider.ts` and `providers/GeminiProvider.ts` are the
-two real (network-backed) providers: OpenAI's Chat Completions API and
-Google's Gemini `generateContent` API, respectively, both with
-structured JSON output. `backend/src/config.ts`'s `AI_PROVIDER` decides
-which one the backend constructs (see backend/README.md); staging
-defaults to Gemini so it needs no paid OpenAI key. Both share the exact
+`providers/OpenAIProvider.ts`, `providers/GeminiProvider.ts` and
+`providers/AnthropicProvider.ts` are the three real (network-backed)
+providers: OpenAI's Chat Completions API and Google's Gemini
+`generateContent` API, both with structured JSON output, and Anthropic's
+Messages API (through the official SDK), which answers through a single
+tool call carrying the same command schema. `backend/src/config.ts`'s
+`AI_PROVIDER` decides which one the backend constructs (see
+backend/README.md): it defaults to `openai` when unset,
+`backend/.env.example` suggests `gemini` (no paid key needed), and
+`render.yaml` sets `anthropic` for staging. All three share the exact
 same command schema, system prompt, and construction/geometry context
 from `providers/promptSchema.ts` - see "Provider independence" below.
-**Read "Security boundary" below before constructing either with a real
-key** - no key is hardcoded anywhere, no `.env` file is committed, and
+**Read "Security boundary" below before constructing any of them with a
+real key** - no key is hardcoded anywhere, no `.env` file is committed, and
 no test in this module ever makes a real network call (see "Verification
 approach").
 
@@ -29,7 +33,9 @@ approach").
 | `providers/promptSchema.ts` | The command JSON Schema, system prompt, and construction/geometry context projection - provider-neutral, shared by every real provider so a model sees the same thing regardless of which one is configured. |
 | `providers/OpenAIProvider.ts` | A real, OpenAI-backed `AIProvider` - structured JSON output, injected API key and HTTP transport. See "Security boundary". |
 | `providers/GeminiProvider.ts` | A real, Gemini-backed `AIProvider` - same schema/prompt as OpenAIProvider (via `promptSchema.ts`), adapted to Gemini's `generateContent` request/response shape and `responseSchema`. See "Security boundary". |
-| `providers/verify.ts` | Node-runnable unit verification for `OpenAIProvider`, `GeminiProvider`, and `BackendAIProvider`, entirely against mocked transports. |
+| `providers/AnthropicProvider.ts` | A real, Claude-backed `AIProvider` through the official Anthropic SDK - same schema/prompt (via `promptSchema.ts`), returned through one non-strict tool call; injected API key and HTTP transport. See "Security boundary". |
+| `providers/anthropicSettings.ts` | `AnthropicProvider`'s defaults (model, effort, timeout) as plain data with no SDK import, so `backend/src/config.ts` can validate `ANTHROPIC_MODEL`/`ANTHROPIC_EFFORT` without loading the SDK. |
+| `providers/verify.ts` | Node-runnable unit verification for `OpenAIProvider`, `GeminiProvider`, `AnthropicProvider`, and `BackendAIProvider`, entirely against mocked transports. |
 | `AICommandPipeline.ts` | Orchestrates one instruction end-to-end: validate input → call provider → validate output → execute via `CommandExecutor`. |
 | `verify.ts` | Node-runnable unit verification for `MockAIProvider`/`AICommandPipeline`/`buildAIProjectSnapshot()` (`npm run verify` includes this and `providers/verify.ts`). |
 | `geometry/analyzeConstructionGeometry.ts` | `analyzeConstructionGeometry()` - pure, deterministic bounding boxes and pairwise spatial facts derived from an `AIProjectSnapshot`. The only geometry calculation - see "Construction geometry analysis". |
@@ -172,8 +178,9 @@ AIPipelineResult { success, outcomes[], errors[] }
   a model for" between themselves - both import the same command schema,
   system prompt, and context projection from `providers/promptSchema.ts`,
   and each adapts only its own wire format (see that file's own header).
-  A future Claude-backed provider needs only a new class implementing
-  `AIProvider`, most likely reusing `promptSchema.ts` the same way.
+  `AnthropicProvider` (Claude) was then added the same way: a new class
+  implementing `AIProvider` that reuses `promptSchema.ts`, adapting only
+  its own wire format (a tool call instead of a JSON response format).
 - **No direct store or scene access.** Neither `AIProvider` nor
   `AICommandPipeline` imports `WallStore`/`PillarStore`/.../`SceneManager`/
   any Three.js type. A provider only ever sees a read-only
@@ -495,11 +502,11 @@ engine builds the objects.
 > This section predates `backend/` (the AI proxy backend now described in
 > `backend/README.md`), which is exactly the backend this section says a
 > real deployment needs - it exists now, and does construct
-> `OpenAIProvider`/`GeminiProvider` server-side with a real key (see
+> `OpenAIProvider`/`GeminiProvider`/`AnthropicProvider` server-side with a real key (see
 > `backend/src/server.ts`, chosen by `AI_PROVIDER`). It is kept here
 > unchanged because the reasoning below (why an API key can never safely
 > reach browser-shipped code) is still exactly why that backend exists,
-> and applies identically to `GeminiProvider` - nothing below is
+> and applies identically to `GeminiProvider` and `AnthropicProvider` - nothing below is
 > OpenAI-specific reasoning. For the current, live security posture, see
 > `backend/README.md` "Security posture".
 
@@ -536,9 +543,9 @@ browser-reachable code path.** Concretely:
   `OpenAIProvider` (there is no AI chat UI yet regardless - see
   "Limitations" - so this milestone introduces no new exposure either
   way).
-- `.env.example` documents the `OPENAI_API_KEY` variable name for a
-  *future* trusted, server-side consumer - it is not read by anything
-  in this repository today. No `.env` file is committed (see
+- The root `.env.example` holds no API key: provider keys
+  (`OPENAI_API_KEY` and the others) are read only by the backend, from
+  `backend/.env` (see `backend/.env.example`). No `.env` file is committed (see
   `.gitignore`), and no real key exists anywhere in this codebase or
   its tests.
 
@@ -580,8 +587,9 @@ group handle. The end-to-end suite (`e2e/verify.ts`) builds the house
 through the real `ProjectContext` and checks the objects, the geometry,
 one-step undo/redo, rollback of bad plans, and editability.
 
-`providers/verify.ts` covers `OpenAIProvider`, `GeminiProvider` and
-`BackendAIProvider` each in their own section. `OpenAIProvider`'s
+`providers/verify.ts` covers `OpenAIProvider`, `GeminiProvider`,
+`AnthropicProvider` and `BackendAIProvider` each in their own section
+(`AnthropicProvider`'s runs the real SDK against a mocked `fetch`). `OpenAIProvider`'s
 section: request shaping (method, headers, structured
 `response_format`, the raw instruction as the user message), response
 parsing for a single command and for all six object types in one

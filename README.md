@@ -123,12 +123,11 @@ cd ..
 
 Copy the templates and fill in your own values. Never commit a real `.env` file; `.gitignore` already excludes them.
 
-**Frontend (`.env.example` → `.env`)**
+**Frontend (`.env.example` → `.env`)** - no API key goes here; secrets belong in `backend/.env`.
 
 | Variable | Purpose |
 |---|---|
 | `VITE_AI_BACKEND_URL` | Base URL of the backend. Not a secret. Defaults to `http://localhost:8787` locally; required (and must be `https://`) for a hosted build. |
-| `OPENAI_API_KEY` | Listed for reference only; nothing at the root reads it. Secrets belong in `backend/.env`. |
 
 **Backend (`backend/.env.example` → `backend/.env`)**
 
